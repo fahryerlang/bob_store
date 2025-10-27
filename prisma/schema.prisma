@@ -1,0 +1,106 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// Mendefinisikan Role Pengguna
+enum Role {
+  ADMIN
+  KASIR
+  PEMBELI
+}
+
+model User {
+  id       String @id @default(cuid())
+  clerkId  String @unique // ID dari Clerk
+  nama     String
+  email    String @unique
+  role     Role   @default(PEMBELI)
+
+  // Data opsional untuk pelanggan
+  noHp     String?
+  alamat   String?
+  isMember Boolean @default(false) // Untuk membership pelanggan
+
+  // Relasi
+  // Transaksi yang dilakukan oleh Pembeli
+  transaksiAsPembeli Transaction[] @relation("TransaksiPembeli")
+  // Transaksi yang diproses oleh Kasir
+  transaksiAsKasir   Transaction[] @relation("TransaksiKasir")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Product {
+  id     String  @id @default(cuid())
+  nama   String
+  // Gunakan Decimal untuk akurasi harga
+  harga  Decimal @db.Decimal(10, 2)
+  stok   Int
+  // Satuan (pcs, kg, liter, dll)
+  satuan String
+  // Deskripsi produk
+  deskripsi String? @db.Text
+  // Gambar produk (URL atau path)
+  imageUrl  String?
+
+  // Relasi
+  // Item ini ada di transaksi mana saja
+  orderItems OrderItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Status transaksi
+enum TransactionStatus {
+  PENDING   // Belum dibayar (untuk pembeli online)
+  COMPLETED // Sudah dibayar
+  CANCELLED // Dibatalkan
+}
+
+model Transaction {
+  id           String            @id @default(cuid())
+  total        Decimal           @db.Decimal(10, 2)
+  jumlahBayar  Decimal?          @db.Decimal(10, 2) // Diisi saat kasir memproses
+  kembalian    Decimal?          @db.Decimal(10, 2) // Dihitung saat kasir memproses
+  status       TransactionStatus @default(PENDING)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  // Relasi ke Pembeli (bisa null jika pembelian 'Umum' oleh kasir)
+  pembeliId String?
+  pembeli   User?   @relation("TransaksiPembeli", fields: [pembeliId], references: [id])
+
+  // Relasi ke Kasir (bisa null jika pembelian mandiri oleh pelanggan)
+  kasirId String?
+  kasir   User?   @relation("TransaksiKasir", fields: [kasirId], references: [id])
+
+  // Relasi ke detail barang
+  items OrderItem[]
+}
+
+model OrderItem {
+  id            String  @id @default(cuid())
+  quantity      Int
+  // Mencatat harga barang saat transaksi terjadi
+  hargaSaatBeli Decimal @db.Decimal(10, 2)
+
+  // Relasi ke Transaksi
+  transactionId String
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+
+  // Relasi ke Produk
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+
+  @@unique([transactionId, productId]) // Memastikan produk unik per transaksi
+}
